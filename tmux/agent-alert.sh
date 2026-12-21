@@ -5,14 +5,40 @@
 #               agy title command  (~/.gemini/antigravity-cli/settings.json) -> agent-alert.sh agy-title
 # State:  @agent_ask  (pane)    waiting for an answer; kept until answered or dismissed
 #         @agent_done (window)  turn finished; cleared by .tmux.conf when the window is viewed
+# Agents inside herdr (which clears TMUX_PANE) flag the tmux window named "herdr" instead.
+# They all share its one pane, so each keeps its own @herdr_ask_<herdr pane> there and
+# @agent_ask stays set while any of them still waits.
 input=$(cat)
 pane=$TMUX_PANE
+herdr=
+if [ -z "$pane" ] && [ "${HERDR_ENV:-}" = 1 ] && [ -n "${HERDR_PANE_ID:-}" ]; then
+    pane=$(tmux list-panes -a -f '#{==:#{window_name},herdr}' -F '#{pane_id}' 2>/dev/null | head -n 1)
+    herdr=@herdr_ask_$(printf '%s' "$HERDR_PANE_ID" | tr -c 'A-Za-z0-9_' '_')
+fi
 
 field() { printf '%s' "$input" | jq -r "$1" 2>/dev/null; }
-ask() { [ -n "$pane" ] && tmux set -p -t "$pane" @agent_ask "$1" 2>/dev/null; }
-asking() { [ -n "$pane" ] && tmux show -pqv -t "$pane" @agent_ask 2>/dev/null; }
-clear_ask() { [ -n "$pane" ] && tmux set -pu -t "$pane" @agent_ask 2>/dev/null; }
-clear_done() { [ -n "$pane" ] && tmux set -wu -t "$pane" @agent_done 2>/dev/null; }
+ask() {
+    [ -n "$pane" ] || return 1
+    if [ -n "$herdr" ]; then
+        tmux set -p -t "$pane" "$herdr" "$1" 2>/dev/null && tmux set -p -t "$pane" @agent_ask herdr 2>/dev/null
+    else
+        tmux set -p -t "$pane" @agent_ask "$1" 2>/dev/null
+    fi
+}
+asking() { [ -n "$pane" ] && tmux show -pqv -t "$pane" "${herdr:-@agent_ask}" 2>/dev/null; }
+clear_ask() {
+    [ -n "$pane" ] || return 0
+    if [ -n "$herdr" ]; then
+        tmux set -pu -t "$pane" "$herdr" 2>/dev/null
+        tmux show -p -t "$pane" 2>/dev/null | grep -q '^@herdr_ask_' ||
+            tmux set -pu -t "$pane" @agent_ask 2>/dev/null
+    else
+        tmux set -pu -t "$pane" @agent_ask 2>/dev/null
+    fi
+}
+# herdr agents share the window, so one agent's new prompt must not hide another's finished turn;
+# viewing the herdr window still clears it (.tmux.conf)
+clear_done() { [ -n "$pane" ] && [ -z "$herdr" ] && tmux set -wu -t "$pane" @agent_done 2>/dev/null; }
 finished() {
     clear_ask
     # no need to flag a window that is on screen
