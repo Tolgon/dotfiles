@@ -16,3 +16,6 @@ alias la='eza -a --color=always --group-directories-first --icons=always'  # all
 alias ll='eza -l --color=always --group-directories-first --icons=always'  # long format
 alias lt='eza -aT --color=always --group-directories-first --icons=always' # tree listing
 alias l.="eza -a | grep -e '^\.'"                                          # show only dotfiles
+
+# Claude Code doesn't recognise herdr as a terminal with link support, so links lose their colour
+[[ $TERM_PROGRAM == herdr ]] && export FORCE_HYPERLINK=1
